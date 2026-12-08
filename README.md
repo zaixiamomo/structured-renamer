@@ -1,6 +1,6 @@
 # structured-renamer
 
-结构化批量重命名工具：通过 YAML 规则从文件名中提取字段，再组合成统一的新名称，支持预览、执行、撤销与重做。
+结构化批量重命名工具：通过 YAML 规则从文件名中提取字段，再组合成统一的新名称，支持计划、人工决策、执行、撤销与重做。
 
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
@@ -9,16 +9,16 @@
 
 ## 示例
 
-`demo/` 是一个最小示例，仅演示字段换位、序号补零和空格替换：
+一个最小示例，仅演示字段换位、序号补零和空格替换：
 
 ```text
-demo/examples
+examples
 ├── Alpha - 1 - Sample A.txt   ->  001_Alpha_Sample_A.txt
 ├── Alpha - 12 - Sample B.txt  ->  012_Alpha_Sample_B.txt
 └── Beta - 3 - Sample C.txt    ->  003_Beta_Sample_C.txt
 ```
 
-`demo/rule.yaml`：
+`rule.yaml`：
 
 ```yaml
 name: example
@@ -30,19 +30,29 @@ render:
 
 `parse` 提取 `category`、`index` 和 `title`；`render` 将序号移到最前面，用 `zpad(3)` 补齐三位，用 `replace(" ", "_")` 替换标题中的空格，再以 `_` 连接字段。最后一个后缀自动保留。
 
-安装后可运行以下命令预览示例：
+把这些文件和规则保存到同一目录后，先创建任务：
 
 ```powershell
-sr run --dir demo/examples --rule demo/rule.yaml --dry-run
+sr plan --dir examples --rule rule.yaml
 ```
 
-第一次编写规则可阅读[规则教程](docs/rule-tutorial.md)；完整语法与约定见[规则参考手册](docs/rule-reference.md)。
+确认计划后执行：
 
-## 适用范围
+```powershell
+sr apply
+```
 
-- 目前支持 Windows
-- 只重命名普通文件；目录会递归遍历，但不会被改名；符号链接会跳过
-- 只做同目录改名，不跨目录、不跨磁盘
+## 核心流程
+
+```text
+sr plan   扫描目录，创建任务和改名计划
+sr edit   填写任务的人工决策
+sr apply  执行当前可执行的文件
+```
+
+`plan` 不会移动文件。只有 `apply` 会修改文件。任务中的决策属于该任务本身，不会影响其他任务；任务执行后，决策会随任务历史一起冻结。
+
+省略任务 ID 时，`edit`、`apply`、`undo`、`show`、`discard` 使用当前目录最新的匹配任务。`--dir` 默认当前目录。
 
 ## 安装
 
@@ -53,11 +63,15 @@ sr run --dir demo/examples --rule demo/rule.yaml --dry-run
 ```powershell
 git clone https://github.com/zaixiamomo/structured-renamer.git
 cd structured-renamer
-uv tool install .
+uv tool install . --force --reinstall
 sr --version
 ```
 
-`uv tool install` 把 `sr` 安装到用户级工具环境，之后在任意目录都可以直接运行 `sr`。
+更新本地源码后如果版本号不变，使用 `--reinstall --no-cache` 避免复用旧 wheel：
+
+```powershell
+uv tool install . --force --reinstall --no-cache
+```
 
 卸载：
 
@@ -65,26 +79,126 @@ sr --version
 uv tool uninstall structured-renamer
 ```
 
-## 使用
+## 命令
 
 ```powershell
-sr --version
-sr run --dir DIRECTORY --rule RULE_FILE --dry-run [--no-color]
-sr run --dir DIRECTORY --rule RULE_FILE [--no-color]
-sr undo [--id ID] [--dry-run] [--no-color]
-sr redo [--id ID] [--dry-run] [--no-color]
-sr log [--dir DIRECTORY | --id ID] [--no-color]
+sr plan [--dir DIRECTORY] --rule RULE_FILE [--json] [--no-color]
+sr edit [ID] [--print | --stdin] [--json] [--no-color]
+sr apply [ID] [--json] [--no-color]
+sr undo [ID] [--no-color]
+sr redo [ID] [--no-color]
+sr list [--dir DIRECTORY] [--json] [--no-color]
+sr show [ID] [--json] [--check] [--no-color]
+sr discard [ID] [--no-color]
 ```
 
-`run` 按规则生成改名计划。`--dry-run` 只预览，不修改文件；正式执行时，单个文件失败不会影响其他文件。存在未完成批次时，`run` 会停止执行，包括 `--dry-run` 预览，并打印该批次的摘要和恢复命令。
+- `plan`：扫描目录并保存一个待执行任务，输出任务 ID 和改名树
+- `edit`：打开决策表；`--print` 只打印，`--stdin` 从标准输入读取
+- `apply`：执行任务中所有当前可执行的文件，失败和待决策文件保留
+- `undo`：撤销任务中已执行的文件；中断任务会先恢复到旧名
+- `redo`：重做已撤销任务；中断任务会继续到新名
+- `list`：从新到旧列出任务
+- `show`：查看任务详情；`--check` 按就绪状态返回退出码
+- `discard`：丢弃尚未执行的任务
 
-`undo` 撤销最近一次完成的改名，`redo` 重做最近一次撤销；两者用 `--id` 指定批次，省略时分别选择最新完成批次和 redo 栈顶批次。存在未完成批次时，二者会优先恢复该批次。`--id` 接受完整 ID 或唯一前缀，前缀不区分大小写；匹配多个批次时会列出候选并拒绝执行。
+`--json` 只把 JSON 写到标准输出，提示和错误写到标准错误，便于脚本处理。
 
-`log` 从新到旧列出批次，默认显示 `状态 | 8 位短 ID | 本地时间 | 目录`，可用 `--dir` 过滤目录，或用 `--id` 查看指定批次的文件树。状态包括 `已完成`、`可重做`、`已撤销` 和 `未完成`。
+`--no-color` 关闭彩色输出，默认按终端能力自动判断。
 
-`--no-color` 关闭彩色输出，默认按终端能力自动判断；`log` 只给状态字段着色，提示信息使用黄色，意外错误使用红色。
-状态默认保存在用户应用数据目录，可用 `SR_STATE_DIR` 指定。
-退出码：0 成功，1 运行错误，2 参数错误，130 安全取消。
+## 人工决策
+
+当规则声明了字段来源策略，某些文件可能因为缺少必要来源或来源冲突而进入阻断状态。`plan` 和 `show` 会列出这些待决策项：
+
+```text
+Episode One.txt  ->  阻断：missing（缺少必要来源：bangumi）
+```
+
+运行：
+
+```powershell
+sr edit
+```
+
+会打开类似下面的决策表：
+
+```yaml
+# 任务 814cc6c6（待执行）
+# 只填写冒号后的值；留空表示暂不处理。
+# 保存退出后运行：sr apply 814cc6c6
+
+"C:\\anime\\Episode One.txt":
+  # 缺少必要来源：bangumi
+  title: ""
+
+"C:\\anime\\Episode Two.txt":
+  # 来源冲突：bangumi=Episode 02, filename=Episode Two
+  title: ""
+```
+
+在冒号后填写值并保存：
+
+```yaml
+"C:\\anime\\Episode One.txt":
+  title: "Episode 01"
+```
+
+然后运行：
+
+```powershell
+sr apply
+```
+
+决策表只接受当前任务中待决策的字段；已执行文件的决策不能再修改。留空或删除某一行表示清除该项决策。
+
+编辑器按 `SR_EDITOR`、`VISUAL`、`EDITOR` 的顺序读取，Windows 默认使用 `notepad`，其他平台默认使用 `vi`。使用 VS Code 时请配置 `code --wait`，否则命令会在保存前返回。
+
+脚本可以直接读写同一份决策表：`sr edit --print` 导出，`sr edit --stdin` 导入。请保持文件为 UTF-8 编码，并在 PowerShell 中确认管道编码与 Python 读取编码一致。
+
+## 部分执行
+
+`apply` 会执行所有当前可执行的文件，不会因为个别文件有问题而停止整批。剩余文件分为两类：
+
+- 阻断：缺少人工决策，运行 `sr edit` 补齐后再次 `sr apply`
+- 失败：未匹配规则、目标非法、源文件变化或改名失败
+
+```text
+文件总数：3  |  成功：1  |  待执行：1  |  阻断：1
+```
+
+退出码：
+
+| 退出码 | 含义 |
+|---|---|
+| 0 | 成功，没有失败或待决策项 |
+| 1 | 存在执行失败 |
+| 2 | 参数错误 |
+| 3 | `plan`、`apply` 或 `show --check` 发现仍有待决策项；`edit` 保存成功仍返回 0 |
+| 130 | 用户中断 |
+
+## 任务状态
+
+| 状态 | 含义 |
+|---|---|
+| 待执行 | 已计划，尚未移动文件 |
+| 部分完成 | 部分文件已执行，仍有待执行、阻断或失败 |
+| 已完成 | 所有可执行文件已完成 |
+| 已撤销 | 已执行文件已恢复旧名，可重做 |
+| 未完成 | 执行中断，需要 `undo` 或 `redo` 恢复 |
+
+`list` 显示状态、8 位短 ID、本地时间和目录。`show` 显示完整改名树、人工决策和下一步命令。
+
+## 适用范围
+
+- 目前支持 Windows
+- 只重命名普通文件；目录会递归遍历，但不会被改名；符号链接会跳过
+- 只做同目录改名，不跨目录、不跨磁盘
+- 规则文件本身不会被扫描为待改名文件
+- 可在规则的 `fields` 中声明字段允许与必要的来源；来源冲突、缺失或探测失败时，该文件进入阻断状态而不是静默取一个值
+- 人工决策属于任务，不写入全局事实；新任务不会继承旧任务的决策
+
+## 状态存储
+
+状态默认保存在用户应用数据目录，可用 `SR_STATE_DIR` 指定。状态目录不能放在待改名目录内。同时只能执行一个任务；计划任务可以并存。
 
 ## 插件
 
@@ -96,7 +210,7 @@ uv tool install "D:\path\to\structured-renamer" --with "D:\path\to\plugin"
 
 安装后即可在规则的 `extensions` 中使用插件声明的能力名称。
 
-编写自己的插件可阅读[插件编写教程](docs/plugin-tutorial.md)。
+编写自己的插件可参考 `sr/plugins` 的注册实现，以及下面的参考插件仓库。
 
 > 参考插件仓库：[sr-plugin-anime](https://github.com/zaixiamomo/sr-plugin-anime)，提供番剧领域相关能力。
 

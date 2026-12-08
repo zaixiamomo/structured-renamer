@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 
 from sr.core.contracts.extender import Extender
-from sr.core.values import SystemValue, TokenValue
+from sr.core.contracts.values import SystemValue, TokenValue
 
 
 class Lookup(Extender):

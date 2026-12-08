@@ -3,14 +3,18 @@
 import math
 from collections.abc import Mapping
 from dataclasses import replace
+from pathlib import Path
 
-from sr.core.compile.rule import CompiledRule
-from sr.core.compile.template_branch import CompiledTemplateBranch
-from sr.core.compile.token import CompiledToken
+from sr.core.compilation.rule import CompiledRule
+from sr.core.compilation.template import LiteralText
+from sr.core.compilation.template_branch import CompiledTemplateBranch
+from sr.core.compilation.token import CompiledToken
+from sr.core.contracts.values import TokenValue
+from sr.core.resolution.gap import Gap, make_gap
 from sr.core.runtime.context import PipelineContext
+from sr.core.runtime.errors import UnmatchedError
 from sr.core.runtime.pipeline import PipelineStage
 from sr.core.runtime.state import FileState
-from sr.core.values import LiteralText, TokenValue
 
 # Unicode 最大码点数，用于把字符类别大小换算成信息量。
 _ALPHABET = 0x110000
@@ -24,29 +28,58 @@ class MatchingStage(PipelineStage):
         """匹配每个待处理文件的名称主体。"""
         for path in context.pending:
             with context.file_scope("matching", path):
-                matched = self._match_file(
-                    path.stem, context.rules, context.files[path]
+                matched, gap = self._match_file(
+                    path, path.stem, context.rules, context.files[path]
                 )
+                if gap is not None:
+                    file = context.files[path]
+                    context.files[path] = replace(file, gaps=(*file.gaps, gap))
+                    continue
+                if matched is None:
+                    raise UnmatchedError("matching", ValueError("未匹配任何规则"))
                 context.files[path] = matched
 
     def _match_file(
-        self, text: str, rules: tuple[CompiledRule, ...], file: FileState
-    ) -> FileState:
+        self,
+        path: Path,
+        text: str,
+        rules: tuple[CompiledRule, ...],
+        file: FileState,
+    ) -> tuple[FileState | None, Gap | None]:
         """在全部规则中选出唯一匹配。"""
         matches: list[FileState] = []
+        rule_names: list[str] = []
         for rule in rules:
-            matched = self._match_rule(text, rule, file)
+            matched, gap = self._match_rule(path, text, rule, file)
+            if gap is not None:
+                return None, gap
             if matched is not None:
                 matches.append(matched)
+                rule_names.append(rule.name)
         if not matches:
-            raise ValueError("未匹配任何规则")
+            raise UnmatchedError("matching", ValueError("未匹配任何规则"))
         if len(matches) > 1:
-            raise ValueError("匹配多个模板失败：同时匹配多个规则")
-        return matches[0]
+            names = ",".join(sorted(set(rule_names)))
+            return (
+                None,
+                make_gap(
+                    subject=str(path),
+                    field="rule",
+                    code="ambiguous",
+                    scope=f"matching|kind=rules|rules={names}|code=ambiguous",
+                    reason="同时匹配多个规则",
+                    blocks=(str(path),),
+                ),
+            )
+        return matches[0], None
 
     def _match_rule(
-        self, text: str, rule: CompiledRule, file: FileState
-    ) -> FileState | None:
+        self,
+        path: Path,
+        text: str,
+        rule: CompiledRule,
+        file: FileState,
+    ) -> tuple[FileState | None, Gap | None]:
         """在规则内按具体度选出唯一分支。"""
         matches: list[tuple[FileState, float, int]] = []
         for index, branch in enumerate(rule.parse):
@@ -61,14 +94,27 @@ class MatchingStage(PipelineStage):
                 )
             )
         if not matches:
-            return None
+            return None, None
         best = max(score for _, score, _ in matches)
         selected = [item for item in matches if item[1] == best]
         # 同等具体度视为歧义，而不是依赖声明顺序。
         if len(selected) > 1:
             indices = ", ".join(str(item[2] + 1) for item in selected)
-            raise ValueError(f"匹配多个模板失败：规则内存在同等严格的分支：{indices}")
-        return selected[0][0]
+            return (
+                None,
+                make_gap(
+                    subject=str(path),
+                    field="rule",
+                    code="ambiguous",
+                    scope=(
+                        f"matching|kind=branch|rule={rule.name}"
+                        f"|branches={indices}|code=ambiguous"
+                    ),
+                    reason=f"规则内存在同等严格的分支：{indices}",
+                    blocks=(str(path),),
+                ),
+            )
+        return selected[0][0], None
 
     def _specificity(
         self,

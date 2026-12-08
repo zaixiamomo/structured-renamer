@@ -6,15 +6,15 @@ from yaml.composer import ComposerError
 from yaml.constructor import ConstructorError
 from yaml.events import AliasEvent
 
-from sr.app.protocols import RuleCodec
-from sr.core.compile.rule import Rule
-from sr.core.compile.template import (
+from sr.application.protocols import RuleCodec
+from sr.core.compilation.rule import FieldPolicy, Rule
+from sr.core.compilation.template import (
     DEFAULT_TEMPLATE_DELIMITER_CLOSE,
     DEFAULT_TEMPLATE_DELIMITER_OPEN,
     Template,
 )
-from sr.core.compile.template_branch import TemplateBranch
-from sr.core.compile.token import Token
+from sr.core.compilation.template_branch import TemplateBranch
+from sr.core.compilation.token import Token
 
 
 class _Loader(yaml.SafeLoader):
@@ -114,6 +114,7 @@ class _Document(_Declaration):
     render: tuple[_Branch, ...]
     group: tuple[_Group, ...] | None = None
     extensions: tuple[_Extension, ...] = ()
+    fields: dict[str, FieldPolicy] | None = None
 
 
 class YamlCodec(RuleCodec):
@@ -135,22 +136,22 @@ class YamlCodec(RuleCodec):
             raise TypeError("YAML 输入必须是 str")
         document = _Document.model_validate(yaml.load(text, Loader=_Loader))
         # 先把简写字符串规范为 Rule 所需的模型字典。
-        data = document.model_dump()
-        if data["transform"] is not None:
-            data["transform"] = {
+        document = document.model_dump()
+        if document["transform"] is not None:
+            document["transform"] = {
                 key: {"text": value}
-                for key, value in data["transform"].items()
+                for key, value in document["transform"].items()
                 if value is not None
             }
         for usage in ("parse", "render"):
-            for branch in data[usage]:
+            for branch in document[usage]:
                 if isinstance(branch["template"], str):
                     branch["template"] = {"text": branch["template"]}
                 if branch["transform"] is not None:
                     branch["transform"] = {"text": branch["transform"]}
                 if branch["condition"] is not None:
                     branch["condition"] = {"text": branch["condition"]}
-        return Rule.model_validate(data)
+        return Rule.model_validate(document)
 
     def encode(self, value: Rule) -> str:
         """把 Rule 序列化为 YAML 文本。
@@ -164,7 +165,7 @@ class YamlCodec(RuleCodec):
         """
         if not isinstance(value, Rule):
             raise TypeError("YAML 编码对象必须是 Rule")
-        data: dict[str, object] = {"name": value.name}
+        document: dict[str, object] = {"name": value.name}
         if value.transform:
             parse = value.transform.get("parse")
             render = value.transform.get("render")
@@ -174,14 +175,14 @@ class YamlCodec(RuleCodec):
             if render is not None and render.text != "":
                 transform["render"] = render.text
             if transform:
-                data["transform"] = transform
+                document["transform"] = transform
         # 省略默认值，保持往返编码的最小输出。
-        data["parse"] = [_encode_branch(branch) for branch in value.parse]
-        data["render"] = [_encode_branch(branch) for branch in value.render]
+        document["parse"] = [self._encode_branch(branch) for branch in value.parse]
+        document["render"] = [self._encode_branch(branch) for branch in value.render]
         if value.group:
-            data["group"] = [
+            document["group"] = [
                 {
-                    "token": _encode_token(entry.token),
+                    "token": self._encode_token(entry.token),
                     **(
                         {"partition": entry.partition.text}
                         if entry.partition.text != "equal"
@@ -190,53 +191,67 @@ class YamlCodec(RuleCodec):
                 }
                 for entry in value.group
             ]
+        if value.fields:
+            document["fields"] = {
+                name: self._encode_policy(policy)
+                for name, policy in value.fields.items()
+            }
         if value.extensions:
-            data["extensions"] = [
+            document["extensions"] = [
                 {
                     "name": extension.name,
                     **({"options": extension.options} if extension.options else {}),
                     "inputs": {
-                        port: _encode_token(token)
+                        port: self._encode_token(token)
                         for port, token in extension.inputs.items()
                     },
                     "outputs": {
-                        port: _encode_token(token)
+                        port: self._encode_token(token)
                         for port, token in extension.outputs.items()
                     },
                 }
                 for extension in value.extensions
             ]
         return yaml.safe_dump(
-            data,
+            document,
             allow_unicode=True,
             sort_keys=False,
             default_flow_style=False,
             width=2**31 - 1,
         )
 
+    def _encode_branch(self, branch: TemplateBranch) -> dict[str, object]:
+        """把分支压缩为 YAML 可读的简写形式。"""
+        template = branch.template
+        if (
+            template.open == DEFAULT_TEMPLATE_DELIMITER_OPEN
+            and template.close == DEFAULT_TEMPLATE_DELIMITER_CLOSE
+        ):
+            document: dict[str, object] = {"template": template.text}
+        else:
+            document = {"template": template.model_dump(exclude_defaults=True)}
+        if branch.transform is not None:
+            document["transform"] = branch.transform.text
+        if branch.condition is not None:
+            document["condition"] = branch.condition.text
+        return document
 
-def _encode_branch(branch: TemplateBranch) -> dict[str, object]:
-    """把分支压缩为 YAML 可读的简写形式。"""
-    template = branch.template
-    if (
-        template.open == DEFAULT_TEMPLATE_DELIMITER_OPEN
-        and template.close == DEFAULT_TEMPLATE_DELIMITER_CLOSE
-    ):
-        data: dict[str, object] = {"template": template.text}
-    else:
-        data = {"template": template.model_dump(exclude_defaults=True)}
-    if branch.transform is not None:
-        data["transform"] = branch.transform.text
-    if branch.condition is not None:
-        data["condition"] = branch.condition.text
-    return data
+    def _encode_token(self, token: Token) -> str:
+        """把词段还原为 name[=qualifier][:transform] 表达式。"""
+        expression = token.name
+        if token.qualifier is not None:
+            expression += "=" + token.qualifier
+        if token.transform.text != "":
+            expression += ":" + token.transform.text
+        return expression
 
-
-def _encode_token(token: Token) -> str:
-    """把词段还原为 name[=qualifier][:transform] 表达式。"""
-    expression = token.name
-    if token.qualifier is not None:
-        expression += "=" + token.qualifier
-    if token.transform.text != "":
-        expression += ":" + token.transform.text
-    return expression
+    def _encode_policy(self, policy: FieldPolicy) -> dict[str, object]:
+        """把字段策略压缩为 YAML 可读形式。"""
+        document: dict[str, object] = {}
+        if policy.allowed:
+            document["allowed"] = list(policy.allowed)
+        if policy.required:
+            document["required"] = list(policy.required)
+        if policy.policy != "consensus":
+            document["policy"] = policy.policy
+        return document

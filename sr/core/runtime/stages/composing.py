@@ -2,10 +2,11 @@
 
 from dataclasses import replace
 
-from sr.core.errors import PipelineError
+from sr.core.compilation.template import LiteralText
+from sr.core.contracts.values import TokenValue
 from sr.core.runtime.context import PipelineContext
+from sr.core.runtime.errors import PipelineError
 from sr.core.runtime.pipeline import PipelineStage
-from sr.core.values import LiteralText, TokenValue
 
 
 class ComposingStage(PipelineStage):

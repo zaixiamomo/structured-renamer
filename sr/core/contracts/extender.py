@@ -5,11 +5,11 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar
 
-from sr.core.system import SystemField
-from sr.core.values import SystemValue
+from sr.core.contracts.system import SystemField
+from sr.core.contracts.values import SystemValue
 
 if TYPE_CHECKING:
-    from sr.core.values import TokenValue
+    from sr.core.contracts.values import TokenValue
 
 
 class Extender(ABC):

@@ -5,6 +5,7 @@ from sr.core.runtime.stages.composing import ComposingStage
 from sr.core.runtime.stages.extending import ExtendingStage
 from sr.core.runtime.stages.grouping import GroupingStage
 from sr.core.runtime.stages.matching import MatchingStage
+from sr.core.runtime.stages.reconciling import ReconcilingStage
 from sr.core.runtime.stages.selecting import SelectingStage
 
 __all__ = [
@@ -13,5 +14,6 @@ __all__ = [
     "ExtendingStage",
     "GroupingStage",
     "MatchingStage",
+    "ReconcilingStage",
     "SelectingStage",
 ]

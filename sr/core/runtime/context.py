@@ -10,11 +10,12 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from sr.core.contracts.extender import Extender
-from sr.core.errors import FileError, PipelineError
+from sr.core.resolution.fact import Fact
+from sr.core.runtime.errors import FileError, PipelineError
 from sr.core.runtime.state import FileState
 
 if TYPE_CHECKING:
-    from sr.core.compile.rule import CompiledRule
+    from sr.core.compilation.rule import CompiledRule
     from sr.core.runtime.evaluator import Evaluator
 
 
@@ -28,10 +29,12 @@ class PipelineContext:
     pending: dict[Path, None] = field(default_factory=dict)
     failed: set[Path] = field(default_factory=set)
     extenders: Mapping[str, Extender] = field(default_factory=dict)
+    facts: tuple[Fact, ...] = ()
 
     def __post_init__(self) -> None:
-        """冻结拓展映射并为状态补全路径。"""
+        """冻结拓展映射与事实并为状态补全路径。"""
         self.extenders = MappingProxyType(dict(self.extenders))
+        self.facts = tuple(self.facts)
         self.files = {
             path: replace(file, path=path) if file.path is None else file
             for path, file in self.files.items()

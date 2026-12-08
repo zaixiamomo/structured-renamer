@@ -3,11 +3,11 @@
 from dataclasses import replace
 from pathlib import Path
 
-from sr.core.compile.group import CompiledGroup
-from sr.core.errors import PipelineError
+from sr.core.compilation.group import CompiledGroup
+from sr.core.contracts.values import TokenValue
 from sr.core.runtime.context import PipelineContext
+from sr.core.runtime.errors import PipelineError
 from sr.core.runtime.pipeline import PipelineStage
-from sr.core.values import TokenValue
 
 
 class GroupingStage(PipelineStage):
