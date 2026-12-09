@@ -1,16 +1,27 @@
-"""convert 转换器 DSL 的编译。"""
+"""convert 转换器 DSL 的声明与编译。"""
 
 from dataclasses import dataclass
 
 from pydantic import BaseModel, ConfigDict
 
-from sr.core.contracts.compilable import Compilable
 from sr.core.contracts.strategies import Converter
 from sr.core.strategies import CONVERTERS
 
 
+class Convert(BaseModel):
+    """按名称选择转换器的声明。"""
+
+    text: str
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    def __init__(self, text: str) -> None:
+        """接受转换器名称。"""
+        super().__init__(text=text)
+
+
 @dataclass(frozen=True)
-class CompiledConvert:
+class ConvertCompiled:
     """已选定的值转换器。"""
 
     converter: Converter
@@ -24,25 +35,19 @@ class CompiledConvert:
         return self.converter.backward(value)
 
 
-class Convert(BaseModel, Compilable[CompiledConvert]):
-    """按名称选择转换器的声明。"""
+class ConvertCompiler:
+    """按声明名称实例化转换器。"""
 
-    text: str
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    def __init__(self, text: str) -> None:
-        """接受转换器名称。"""
-        super().__init__(text=text)
-
-    def compile(self) -> CompiledConvert:
+    def compile(self, declaration: Convert) -> ConvertCompiled:
         """实例化声明名称对应的转换器。
 
+        Args:
+            declaration: 转换器声明。
         Raises:
             ValueError: 转换器名称未知。
         """
-        name = self.text.strip()
+        name = declaration.text.strip()
         converter_type = CONVERTERS.get(name)
         if converter_type is None:
             raise ValueError(f"未知转换类型：{name}")
-        return CompiledConvert(converter_type())
+        return ConvertCompiled(converter_type())

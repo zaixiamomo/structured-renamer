@@ -15,7 +15,7 @@ from sr.core.runtime.errors import FileError, PipelineError
 from sr.core.runtime.state import FileState
 
 if TYPE_CHECKING:
-    from sr.core.compilation.rule import CompiledRule
+    from sr.core.compilation.rule import RuleCompiled
     from sr.core.runtime.evaluator import Evaluator
 
 
@@ -24,7 +24,7 @@ class PipelineContext:
     """一次管线运行的批次状态。"""
 
     files: dict[Path, FileState]
-    rules: tuple[CompiledRule, ...]
+    rules: tuple[RuleCompiled, ...]
     evaluator: Evaluator | None = None
     pending: dict[Path, None] = field(default_factory=dict)
     failed: set[Path] = field(default_factory=set)

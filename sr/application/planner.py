@@ -10,7 +10,8 @@ from sr.application.answer import Answer
 from sr.application.batch import Batch, derive_status
 from sr.application.change import Change
 from sr.application.protocols import ExtenderProvider, FileSystem
-from sr.core.compilation.rule import Rule
+from sr.core.compilation.rule import Rule, RuleCompiler
+from sr.core.compilation.template import Delimiters
 from sr.core.runtime.errors import BlockedError
 from sr.core.runtime.run import run_compiled
 from sr.core.runtime.state import FileState
@@ -24,6 +25,7 @@ class Planner:
         filesystem: FileSystem,
         *,
         extenders: ExtenderProvider,
+        delimiters: Delimiters,
         max_workers: int = 8,
     ) -> None:
         """保存计划所需的端口与拓展资源。
@@ -31,6 +33,7 @@ class Planner:
         Args:
             filesystem: 文件系统端口。
             extenders: 编译与任务运行所需的拓展能力端口。
+            delimiters: 当前批次使用的全局模板定界符。
             max_workers: 分组求值线程数，必须是正整数。
         Raises:
             ValueError: max_workers 不是正整数。
@@ -40,6 +43,7 @@ class Planner:
         self._filesystem = filesystem
         self._extenders = extenders
         self._max_workers = max_workers
+        self._delimiters = delimiters
 
     def plan(
         self,
@@ -175,7 +179,10 @@ class Planner:
         answers: tuple[Answer, ...],
     ) -> Mapping[Path, FileState]:
         """编译规则、创建所需拓展并运行核心管线。"""
-        compiled = rule.compile(extenders=self._extenders.extenders)
+        compiled = RuleCompiler(
+            delimiters=self._delimiters,
+            extenders=self._extenders.extenders,
+        ).compile(rule)
         required = (
             node.name for producers in compiled.producers.values() for node in producers
         )

@@ -4,8 +4,8 @@ from collections.abc import Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
 
-from sr.core.compilation.template_branch import CompiledTemplateBranch
-from sr.core.compilation.token import CompiledToken
+from sr.core.compilation.template import TemplateCompiled
+from sr.core.compilation.token import TokenCompiled
 from sr.core.resolution.gap import Gap, make_gap
 from sr.core.runtime.context import PipelineContext
 from sr.core.runtime.errors import PipelineError
@@ -64,8 +64,8 @@ class SelectingStage(PipelineStage):
                     for branch in file.rule.render
                     if all(
                         evaluator.can_produce(path, part.name)
-                        for part in branch.template.parts
-                        if isinstance(part, CompiledToken)
+                        for part in branch.parts
+                        if isinstance(part, TokenCompiled)
                     )
                 )
                 if not candidates:
@@ -94,15 +94,15 @@ class SelectingStage(PipelineStage):
 
     def _select(
         self,
-        branches: tuple[CompiledTemplateBranch, ...],
+        branches: tuple[TemplateCompiled, ...],
         fields: Mapping[str, str],
         *,
         path: Path,
         file: FileState | None = None,
-    ) -> tuple[CompiledTemplateBranch | None, tuple[Gap, ...]]:
+    ) -> tuple[TemplateCompiled | None, tuple[Gap, ...]]:
         """优先唯一条件分支，否则使用唯一无条件分支。"""
-        selected: CompiledTemplateBranch | None = None
-        fallbacks: list[CompiledTemplateBranch] = []
+        selected: TemplateCompiled | None = None
+        fallbacks: list[TemplateCompiled] = []
         for branch in branches:
             if branch.condition is None:
                 fallbacks.append(branch)
@@ -162,8 +162,8 @@ class SelectingStage(PipelineStage):
         names = dict.fromkeys(
             part.name
             for branch in file.rule.render
-            for part in branch.template.parts
-            if isinstance(part, CompiledToken)
+            for part in branch.parts
+            if isinstance(part, TokenCompiled)
             and not evaluator.can_produce(path, part.name)
         )
         return tuple(names)

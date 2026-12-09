@@ -20,7 +20,7 @@ class ComposingStage(PipelineStage):
                 raise PipelineError("尚未准备正文字段，请先执行 ExtendingStage")
             with context.file_scope("composing", path):
                 parts: list[str] = []
-                for part in file.render.template.parts:
+                for part in file.render.parts:
                     if isinstance(part, LiteralText):
                         parts.append(part.text)
                         continue

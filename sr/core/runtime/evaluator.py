@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
 
-from sr.core.compilation.extension import CompiledExtension
+from sr.core.compilation.extension import ExtensionCompiled
 from sr.core.contracts.extender import Extender
 from sr.core.contracts.values import TokenValue
 from sr.core.resolution.fact import Fact, Observation, Outcome
@@ -12,7 +12,7 @@ from sr.core.runtime.errors import PipelineError
 from sr.core.runtime.state import FileState
 from sr.core.runtime.system import read_system_values
 
-NodeKey = tuple[Path, CompiledExtension]
+NodeKey = tuple[Path, ExtensionCompiled]
 
 
 class BorrowError(ValueError):
@@ -28,14 +28,14 @@ class BorrowError(ValueError):
 
 
 class Evaluator:
-    """按需求值 CompiledExtension，并复用组内同名字段的共识值。"""
+    """按需求值 ExtensionCompiled，并复用组内同名字段的共识值。"""
 
     def __init__(
         self,
         files: Mapping[Path, FileState],
         *,
         extenders: Mapping[str, Extender],
-        producers: Mapping[Path, Mapping[str, tuple[CompiledExtension, ...]]],
+        producers: Mapping[Path, Mapping[str, tuple[ExtensionCompiled, ...]]],
         manual_facts: tuple[Fact, ...] = (),
     ) -> None:
         """建立批次或组内的求值缓存。
@@ -43,7 +43,7 @@ class Evaluator:
         Args:
             files: 绑定阶段的 FileState 快照；后续阶段更新不会回写这里。
             extenders: 能力名到实例的映射。
-            producers: 各文件可用的输出词段到 CompiledExtension 候选的映射。
+            producers: 各文件可用的输出词段到 ExtensionCompiled 候选的映射。
             manual_facts: 人工或外部补入的持久事实。
         """
         self.files = MappingProxyType(dict(files))
@@ -58,10 +58,10 @@ class Evaluator:
             }
         )
         self._results: dict[
-            Path, dict[CompiledExtension, Mapping[str, TokenValue] | Exception]
+            Path, dict[ExtensionCompiled, Mapping[str, TokenValue] | Exception]
         ] = {path: {} for path in self.files}
         self._raw_results: dict[
-            Path, dict[CompiledExtension, Mapping[str, TokenValue] | Exception]
+            Path, dict[ExtensionCompiled, Mapping[str, TokenValue] | Exception]
         ] = {path: {} for path in self.files}
         self._reachable: dict[tuple[Path, str], bool] = {}
         self._borrowed_paths: dict[
@@ -184,9 +184,9 @@ class Evaluator:
         )
 
     def _borrow_paths(self, path: Path, name: str) -> tuple[Path, ...]:
-        """按同一 CompiledRule 和 group 查找真实来源，排除当前成员。"""
+        """按同一 RuleCompiled 和 group 查找真实来源，排除当前成员。"""
         file = self._require_file(path)
-        # CompiledRule 含不可哈希字段，用 id 区分规则实例。
+        # RuleCompiled 含不可哈希字段，用 id 区分规则实例。
         key = (id(file.rule), file.group, name)
         if key not in self._borrowed_paths:
             self._borrowed_paths[key] = tuple(
@@ -413,7 +413,7 @@ class Evaluator:
     def _require_node(
         self,
         path: Path,
-        node: CompiledExtension,
+        node: ExtensionCompiled,
         active: set[NodeKey],
     ) -> Mapping[str, TokenValue]:
         """执行生产者节点并合并到当前文件已有值。"""
@@ -445,7 +445,7 @@ class Evaluator:
     def _raw_node(
         self,
         path: Path,
-        node: CompiledExtension,
+        node: ExtensionCompiled,
         active: set[NodeKey],
     ) -> Mapping[str, TokenValue]:
         """执行生产者节点并缓存未经冲突合并的输出。"""
@@ -481,7 +481,7 @@ class Evaluator:
     def _execute_node(
         self,
         path: Path,
-        node: CompiledExtension,
+        node: ExtensionCompiled,
         token_values: Mapping[str, TokenValue],
     ) -> Mapping[str, TokenValue]:
         """执行单个拓展并返回原始输出。"""

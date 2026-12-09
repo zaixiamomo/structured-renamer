@@ -1,4 +1,4 @@
-"""扩展节点声明与执行产物。"""
+"""扩展节点声明与编译。"""
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -6,20 +6,30 @@ from types import MappingProxyType
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from sr.core.compilation.token import CompiledToken, Token
-from sr.core.contracts.compilable import Compilable
+from sr.core.compilation.token import Token, TokenCompiled, TokenCompiler
 from sr.core.contracts.extender import Extender
 from sr.core.contracts.system import check_system_bindings
 from sr.core.contracts.values import SystemValue, TokenValue
 
 
+class Extension(BaseModel):
+    """拓展调用的声明。"""
+
+    name: str
+    inputs: dict[str, Token] = Field(default_factory=dict)
+    outputs: dict[str, Token]
+    options: dict[str, object] = Field(default_factory=dict)
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
 @dataclass(frozen=True, eq=False)
-class CompiledExtension:
+class ExtensionCompiled:
     """一次拓展调用的编译产物。"""
 
     name: str
-    inputs: Mapping[str, CompiledToken]
-    outputs: Mapping[str, CompiledToken]
+    inputs: Mapping[str, TokenCompiled]
+    outputs: Mapping[str, TokenCompiled]
     options: Mapping[str, object] = field(default_factory=lambda: MappingProxyType({}))
 
     def execute(
@@ -67,64 +77,65 @@ class CompiledExtension:
         return MappingProxyType(result)
 
 
-class Extension(BaseModel, Compilable[CompiledExtension]):
-    """拓展调用的声明。"""
+class ExtensionCompiler:
+    """校验端口并把拓展声明编译为可执行产物。"""
 
-    name: str
-    inputs: dict[str, Token] = Field(default_factory=dict)
-    outputs: dict[str, Token]
-    options: dict[str, object] = Field(default_factory=dict)
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    def compile(
+    def __init__(
         self,
-        *,
         extenders: Mapping[str, type[Extender]] | None = None,
-    ) -> CompiledExtension:
+    ) -> None:
+        """保存能力注册表并创建词段编译器。"""
+        self._tokens = TokenCompiler()
+        self._extenders = {} if extenders is None else extenders
+
+    def compile(self, declaration: Extension) -> ExtensionCompiled:
         """校验端口并编译输入/输出词段。
 
         Args:
-            extenders: 完整能力名到拓展类的映射。
+            declaration: 拓展声明。
         Returns:
-            CompiledExtension；options 已递归冻结。
+            ExtensionCompiled；options 已递归冻结。
         Raises:
             ValueError: 拓展未知、端口不匹配或输出词段名重复。
         """
-        registry = {} if extenders is None else extenders
-        extender_type = registry.get(self.name)
+        extender_type = self._extenders.get(declaration.name)
         if extender_type is None:
-            raise ValueError(f"未知拓展：{self.name}")
+            raise ValueError(f"未知拓展：{declaration.name}")
         check_system_bindings(extender_type.system_bindings)
-        if set(self.inputs) != set(extender_type.input_ports):
+        if set(declaration.inputs) != set(extender_type.input_ports):
             raise ValueError("拓展输入端口与策略签名不一致")
-        if not set(self.outputs) <= set(extender_type.output_ports):
+        if not set(declaration.outputs) <= set(extender_type.output_ports):
             raise ValueError("拓展输出端口与策略签名不一致")
         input_bindings = {
-            port: token.compile("convert") for port, token in self.inputs.items()
+            port: self._tokens.compile(token, "convert")
+            for port, token in declaration.inputs.items()
         }
         output_bindings = {
-            port: token.compile("convert") for port, token in self.outputs.items()
+            port: self._tokens.compile(token, "convert")
+            for port, token in declaration.outputs.items()
         }
         targets = [token.name for token in output_bindings.values()]
         if len(targets) != len(set(targets)):
             raise ValueError("拓展输出 token 名不能重复")
-        return CompiledExtension(
-            name=self.name,
+        return ExtensionCompiled(
+            name=declaration.name,
             inputs=MappingProxyType(input_bindings),
             outputs=MappingProxyType(output_bindings),
             options=MappingProxyType(
-                {name: _freeze_option(value) for name, value in self.options.items()}
+                {
+                    name: self._freeze_option(value)
+                    for name, value in declaration.options.items()
+                }
             ),
         )
 
-
-def _freeze_option(value: object) -> object:
-    """递归把选项容器转为不可变形式。"""
-    if isinstance(value, Mapping):
-        return MappingProxyType(
-            {key: _freeze_option(item) for key, item in value.items()}
-        )
-    if isinstance(value, (list, tuple)):
-        return tuple(_freeze_option(item) for item in value)
-    return value
+    @classmethod
+    def _freeze_option(cls, value: object) -> object:
+        """递归把选项容器转为不可变形式。"""
+        if isinstance(value, Mapping):
+            return MappingProxyType(
+                {key: cls._freeze_option(item) for key, item in value.items()}
+            )
+        if isinstance(value, (list, tuple)):
+            return tuple(cls._freeze_option(item) for item in value)
+        return value

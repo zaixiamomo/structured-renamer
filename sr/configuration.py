@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from sr import __version__
+from sr.core.compilation.template import Delimiters
 
 
 def default_state_directory() -> Path:
@@ -28,12 +29,29 @@ class Configuration:
     """一次进程使用的不可变运行配置。"""
 
     state_dir: Path = field(default_factory=default_state_directory)
+    max_workers: int = 8
+
+    # template
+    template_open: str = "{"
+    template_close: str = "}"
+
+    # http
     http_timeout: float = 10.0
+    http_min_interval: float = 1.0
     http_user_agent: str = (
         f"structured-renamer/{__version__} "
         "(+https://github.com/zaixiamomo/structured-renamer)"
     )
-    http_min_interval: float = 1.0
+
+    # ffprobe
     ffprobe_executable: str = "ffprobe"
     ffprobe_timeout: float = 10.0
-    max_workers: int = 8
+
+    def __post_init__(self) -> None:
+        """启动时校验全局模板定界符。"""
+        Delimiters(self.template_open, self.template_close)
+
+    @property
+    def template_delimiters(self) -> Delimiters:
+        """返回已校验的模板定界符。"""
+        return Delimiters(self.template_open, self.template_close)

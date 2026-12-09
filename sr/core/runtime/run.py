@@ -6,7 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 from types import MappingProxyType
 
-from sr.core.compilation.rule import CompiledRule
+from sr.core.compilation.rule import RuleCompiled
 from sr.core.contracts.extender import Extender
 from sr.core.resolution.fact import Fact
 from sr.core.runtime.context import PipelineContext
@@ -18,7 +18,7 @@ from sr.core.runtime.state import FileState
 
 def run_compiled(
     files: tuple[Path, ...],
-    rules: tuple[CompiledRule, ...],
+    rules: tuple[RuleCompiled, ...],
     *,
     extenders: Mapping[str, Extender] | None = None,
     facts: tuple[Fact, ...] = (),
@@ -28,7 +28,7 @@ def run_compiled(
 
     Args:
         files: 由调用方解析后的待处理文件绝对路径。
-        rules: 按声明顺序尝试的 CompiledRule。
+        rules: 按声明顺序尝试的 RuleCompiled。
         extenders: 能力名到运行实例的映射。
         facts: 人工或外部补入的持久事实。
         max_workers: 分组求值线程数；1 表示单线程。
@@ -77,7 +77,7 @@ def _run_groups(context: PipelineContext, pipeline: Pipeline, max_workers: int) 
     evaluator = context.require_evaluator()
     groups: dict[tuple[int, tuple[Path, ...]], dict[Path, FileState]] = {}
     for path, file in evaluator.files.items():
-        # CompiledRule 不可哈希，用 id 区分规则实例。
+        # RuleCompiled 不可哈希，用 id 区分规则实例。
         groups.setdefault((id(file.rule), file.group), {})[path] = file
 
     def evaluate(files: dict[Path, FileState]) -> dict[Path, FileState]:

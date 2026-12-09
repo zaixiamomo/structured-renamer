@@ -5,10 +5,9 @@ from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
-from sr.core.compilation.rule import CompiledRule
-from sr.core.compilation.template import LiteralText
-from sr.core.compilation.template_branch import CompiledTemplateBranch
-from sr.core.compilation.token import CompiledToken
+from sr.core.compilation.rule import RuleCompiled
+from sr.core.compilation.template import LiteralText, TemplateCompiled
+from sr.core.compilation.token import TokenCompiled
 from sr.core.contracts.values import TokenValue
 from sr.core.resolution.gap import Gap, make_gap
 from sr.core.runtime.context import PipelineContext
@@ -43,7 +42,7 @@ class MatchingStage(PipelineStage):
         self,
         path: Path,
         text: str,
-        rules: tuple[CompiledRule, ...],
+        rules: tuple[RuleCompiled, ...],
         file: FileState,
     ) -> tuple[FileState | None, Gap | None]:
         """在全部规则中选出唯一匹配。"""
@@ -77,7 +76,7 @@ class MatchingStage(PipelineStage):
         self,
         path: Path,
         text: str,
-        rule: CompiledRule,
+        rule: RuleCompiled,
         file: FileState,
     ) -> tuple[FileState | None, Gap | None]:
         """在规则内按具体度选出唯一分支。"""
@@ -118,17 +117,17 @@ class MatchingStage(PipelineStage):
 
     def _specificity(
         self,
-        branch: CompiledTemplateBranch,
+        branch: TemplateCompiled,
         captures: Mapping[str, TokenValue],
     ) -> float:
         """估算分支对文本的约束强度。"""
         score = 0.0
-        for part in branch.template.parts:
+        for part in branch.parts:
             if isinstance(part, LiteralText):
                 # 字面量每字符提供 log2(字母表) 的约束。
                 score += len(part.text) * _LOG_ALPHABET
                 continue
-            if not isinstance(part, CompiledToken):
+            if not isinstance(part, TokenCompiled):
                 continue
             classify = part.classify
             if classify is None or not classify.classifiers:

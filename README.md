@@ -1,11 +1,11 @@
 # structured-renamer
 
-结构化批量重命名工具：通过 YAML 规则从文件名中提取字段，再组合成统一的新名称，支持计划、人工决策、执行、撤销与重做。
+结构化批量重命名工具：通过 YAML 或 JSON 规则从文件名中提取字段，再组合成统一的新名称，支持计划、人工决策、执行、撤销与重做。
 
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-> 0.x alpha：CLI、YAML 规则、状态格式和插件 API 可能变化。
+> 0.x alpha：CLI、YAML/JSON 规则、状态格式和插件 API 可能变化。
 
 ## 示例
 
@@ -25,10 +25,41 @@ name: example
 parse:
   - template: "{category} - {index} - {title}"
 render:
-  - template: '{index:zpad(3)}_{category}_{title:replace(" ", "_")}'
+  - template: "{index:zpad(3)}_{category}_{title:replace(' ', '_')}"
 ```
 
-`parse` 提取 `category`、`index` 和 `title`；`render` 将序号移到最前面，用 `zpad(3)` 补齐三位，用 `replace(" ", "_")` 替换标题中的空格，再以 `_` 连接字段。最后一个后缀自动保留。
+`parse` 提取 `category`、`index` 和 `title`；`render` 将序号移到最前面，用 `zpad(3)` 补齐三位，用 `replace(' ', '_')` 替换标题中的空格，再以 `_` 连接字段。最后一个后缀自动保留。
+
+同一条规则也可以写成 JSON：
+
+```json
+{
+  "name": "example",
+  "parse": [
+    {"template": "{category} - {index} - {title}"}
+  ],
+  "render": [
+    {"template": "{index:zpad(3)}_{category}_{title:replace(' ', '_')}"}
+  ]
+}
+```
+
+规则文件按内容自动识别：顶层是合法 JSON 对象时按 JSON 解析，否则按 YAML 解析。JSON 外层字符串使用双引号，内层 `transform`、`condition` 等表达式优先使用单引号，可以避免大量 `\"` 转义。完整对照示例见 `tests/templates/rule.yaml` 与 `tests/templates/rule.json`。
+
+## 模板定界符与转义
+
+模板定界符是全局配置，默认 `{` 和 `}`，两者不能相同；规则文件里不能再写 `open` / `close`。当前通过 `Configuration.template_open` / `template_close` 配置。`/` 预留给后续路径功能，`\` 是转义符。
+
+文件名中需要原样匹配这些保留字符时，在模板里写：
+
+| 字符 | 写法 |
+| --- | --- |
+| `{` | `\{` |
+| `}` | `\}` |
+| `/` | `\/` |
+| `\` | `\\` |
+
+例如 `Show \{v2\} - {index=digits}` 可以匹配 `Show {v2} - 01`。YAML 中可以用单引号保留反斜杠；JSON 字符串需要写成 `\\{` 和 `\\}`。
 
 把这些文件和规则保存到同一目录后，先创建任务：
 

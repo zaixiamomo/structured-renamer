@@ -1,17 +1,28 @@
-"""加工链表达式 DSL 的编译。"""
+"""加工链表达式 DSL 的声明与编译。"""
 
 import ast
 from dataclasses import dataclass
 
 from pydantic import BaseModel, ConfigDict
 
-from sr.core.contracts.compilable import Compilable
 from sr.core.contracts.strategies import Cleaner
 from sr.core.strategies import CLEANERS
 
 
+class Transform(BaseModel):
+    """用 | 连接的清洗器链声明。"""
+
+    text: str
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    def __init__(self, text: str) -> None:
+        """接受用 | 连接的清洗器链。"""
+        super().__init__(text=text)
+
+
 @dataclass(frozen=True)
-class CompiledTransform:
+class TransformCompiled:
     """按顺序执行的清洗器序列。"""
 
     cleaners: tuple[Cleaner, ...]
@@ -33,22 +44,16 @@ class CompiledTransform:
         return text
 
 
-class Transform(BaseModel, Compilable[CompiledTransform]):
-    """用 | 连接的清洗器链声明。"""
+class TransformCompiler:
+    """把加工链表达式编译为清洗器序列。"""
 
-    text: str
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    def __init__(self, text: str) -> None:
-        """接受用 | 连接的清洗器链。"""
-        super().__init__(text=text)
-
-    def compile(self) -> CompiledTransform:
+    def compile(self, declaration: Transform) -> TransformCompiled:
         """解析并实例化清洗器。
 
         支持用 ``|`` 连接的名称，或仅含常量位置参数的调用。
 
+        Args:
+            declaration: 加工链声明。
         Returns:
             已编译的清洗器序列；空文本表示无加工。
         Raises:
@@ -56,9 +61,10 @@ class Transform(BaseModel, Compilable[CompiledTransform]):
             SyntaxError: Python 语法错误。
         """
         cleaners: list[Cleaner] = []
-        if not self.text.strip():
-            return CompiledTransform(())
-        expression = ast.parse(self.text.strip(), mode="eval").body
+        text = declaration.text.strip()
+        if not text:
+            return TransformCompiled(())
+        expression = ast.parse(text, mode="eval").body
         pending = [expression]
         while pending:
             part = pending.pop()
@@ -82,4 +88,4 @@ class Transform(BaseModel, Compilable[CompiledTransform]):
             if cleaner_type is None:
                 raise ValueError(f"未知加工步骤：{name}")
             cleaners.append(cleaner_type(*arguments))
-        return CompiledTransform(tuple(cleaners))
+        return TransformCompiled(tuple(cleaners))

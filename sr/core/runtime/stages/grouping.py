@@ -3,7 +3,7 @@
 from dataclasses import replace
 from pathlib import Path
 
-from sr.core.compilation.group import CompiledGroup
+from sr.core.compilation.group import GroupCompiled
 from sr.core.contracts.values import TokenValue
 from sr.core.runtime.context import PipelineContext
 from sr.core.runtime.errors import PipelineError
@@ -17,7 +17,7 @@ class GroupingStage(PipelineStage):
         """为每个文件确定同组成员。"""
         buckets: dict[
             tuple[int, str, int],
-            tuple[CompiledGroup, dict[Path, TokenValue]],
+            tuple[GroupCompiled, dict[Path, TokenValue]],
         ] = {}
 
         for path in context.pending:
@@ -36,7 +36,7 @@ class GroupingStage(PipelineStage):
                     continue
 
                 parent = str(file.path.parent)
-                # CompiledRule 不可哈希，用 id 区分；同目录、同序号的声明共享一个桶。
+                # RuleCompiled 不可哈希，用 id 区分；同目录、同序号的声明共享一个桶。
                 key = (id(rule), parent, index)
                 if key not in buckets:
                     buckets[key] = (group, {})

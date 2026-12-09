@@ -14,6 +14,7 @@ from sr.application.preflight import RenamePreflight
 from sr.application.protocols import ExtenderProvider, FileSystem, RuleCodec, StateStore
 from sr.application.transaction import Transaction
 from sr.core.compilation.rule import Rule
+from sr.core.compilation.template import Delimiters
 
 _STATUS_LABELS = {
     "planned": "待执行",
@@ -34,6 +35,7 @@ class RenameService:
         store: StateStore,
         *,
         extenders: ExtenderProvider,
+        delimiters: Delimiters,
         max_workers: int = 8,
     ) -> None:
         """保存用例依赖并校验线程数。
@@ -43,6 +45,7 @@ class RenameService:
             codec: 规则编解码端口。
             store: 全局状态存储端口。
             extenders: 编译与任务运行所需的拓展能力端口。
+            delimiters: 当前批次使用的全局模板定界符。
             max_workers: 分组求值线程数，必须是正整数。
         Raises:
             ValueError: max_workers 不是正整数。
@@ -56,6 +59,7 @@ class RenameService:
             filesystem,
             extenders=extenders,
             max_workers=max_workers,
+            delimiters=delimiters,
         )
 
     def plan(
@@ -67,7 +71,7 @@ class RenameService:
 
         Args:
             directory: 待处理目录。
-            rule: Rule 对象或 YAML 规则文件路径。
+            rule: Rule 对象或 YAML/JSON 规则文件路径。
         Returns:
             已检查的 planned 任务。
         Raises:

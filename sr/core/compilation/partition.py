@@ -1,4 +1,4 @@
-"""分组划分表达式 DSL 的编译。"""
+"""分组划分表达式 DSL 的声明与编译。"""
 
 import ast
 from collections.abc import Hashable, Mapping
@@ -7,7 +7,6 @@ from typing import TypeVar
 
 from pydantic import BaseModel, ConfigDict
 
-from sr.core.contracts.compilable import Compilable
 from sr.core.contracts.strategies import Partitioner
 from sr.core.strategies import PARTITIONERS
 from sr.core.strategies.partitioners import All, Any
@@ -15,18 +14,7 @@ from sr.core.strategies.partitioners import All, Any
 K = TypeVar("K", bound=Hashable)
 
 
-@dataclass(frozen=True)
-class CompiledPartition:
-    """已选定的划分器。"""
-
-    partitioner: Partitioner
-
-    def split(self, values: Mapping[K, object]) -> tuple[tuple[K, ...], ...]:
-        """委托给划分器执行。"""
-        return self.partitioner.split(values)
-
-
-class Partition(BaseModel, Compilable[CompiledPartition]):
+class Partition(BaseModel):
     """any/all/equal/edit_distance 等划分表达式声明。"""
 
     text: str
@@ -37,17 +25,34 @@ class Partition(BaseModel, Compilable[CompiledPartition]):
         """接受划分表达式。"""
         super().__init__(text=text)
 
-    def compile(self) -> CompiledPartition:
+
+@dataclass(frozen=True)
+class PartitionCompiled:
+    """已选定的划分器。"""
+
+    partitioner: Partitioner
+
+    def split(self, values: Mapping[K, object]) -> tuple[tuple[K, ...], ...]:
+        """委托给划分器执行。"""
+        return self.partitioner.split(values)
+
+
+class PartitionCompiler:
+    """把划分表达式递归编译为划分器。"""
+
+    def compile(self, declaration: Partition) -> PartitionCompiled:
         """编译划分表达式。
 
+        Args:
+            declaration: 划分表达式声明。
         Returns:
-            CompiledPartition；复合划分器会递归编译。
+            PartitionCompiled；复合划分器会递归编译。
         Raises:
             ValueError: 表达式结构、子划分器或参数不合法。
             SyntaxError: Python 语法错误。
         """
-        expression = ast.parse(self.text.strip(), mode="eval").body
-        return CompiledPartition(self._compile_partition(expression))
+        expression = ast.parse(declaration.text.strip(), mode="eval").body
+        return PartitionCompiled(self._compile_partition(expression))
 
     def _compile_partition(self, expression: ast.expr) -> Partitioner:
         """递归编译名称或调用形式的划分器。"""

@@ -7,7 +7,9 @@ from sr import __version__
 def build_parser() -> argparse.ArgumentParser:
     """构造 plan、edit、apply、undo、redo、list、show、discard 子命令。"""
     parser = argparse.ArgumentParser(
-        prog="sr", allow_abbrev=False, description="使用 YAML 规则管理批量改名任务"
+        prog="sr",
+        allow_abbrev=False,
+        description="使用 YAML 或 JSON 规则管理批量改名任务",
     )
     parser.add_argument(
         "--version", action="version", version=f"%(prog)s {__version__}"
@@ -18,7 +20,7 @@ def build_parser() -> argparse.ArgumentParser:
     plan.add_argument(
         "--dir", type=Path, default=Path("."), help="待处理目录，默认当前目录"
     )
-    plan.add_argument("--rule", type=Path, required=True, help="YAML 规则文件")
+    plan.add_argument("--rule", type=Path, required=True, help="YAML 或 JSON 规则文件")
     plan.add_argument("--json", action="store_true", help="输出 JSON")
     plan.add_argument("--no-color", action="store_true", help="禁用彩色输出")
 

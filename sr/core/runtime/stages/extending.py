@@ -1,6 +1,6 @@
 from dataclasses import replace
 
-from sr.core.compilation.token import CompiledToken
+from sr.core.compilation.token import TokenCompiled
 from sr.core.runtime.context import PipelineContext
 from sr.core.runtime.errors import PipelineError
 from sr.core.runtime.pipeline import PipelineStage
@@ -20,9 +20,7 @@ class ExtendingStage(PipelineStage):
             if path not in evaluator.files:
                 raise PipelineError("文件尚未完成来源绑定")
             names = dict.fromkeys(
-                part.name
-                for part in branch.template.parts
-                if isinstance(part, CompiledToken)
+                part.name for part in branch.parts if isinstance(part, TokenCompiled)
             )
             resolved = file.resolved or {}
             with context.file_scope("extending", path):

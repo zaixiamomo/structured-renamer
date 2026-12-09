@@ -6,13 +6,13 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from sr.core.compilation.token import CompiledToken
+from sr.core.compilation.token import TokenCompiled
 from sr.core.resolution.gap import Gap
 from sr.core.runtime.errors import FileError
 
 if TYPE_CHECKING:
-    from sr.core.compilation.rule import CompiledRule
-    from sr.core.compilation.template_branch import CompiledTemplateBranch
+    from sr.core.compilation.rule import RuleCompiled
+    from sr.core.compilation.template import TemplateCompiled
     from sr.core.contracts.values import TokenValue
 
 
@@ -20,12 +20,12 @@ if TYPE_CHECKING:
 class FileState:
     """单文件在匹配、分组、选择、扩展和组合阶段之间的不可变快照。"""
 
-    rule: CompiledRule | None = None
-    parse: CompiledTemplateBranch | None = None
+    rule: RuleCompiled | None = None
+    parse: TemplateCompiled | None = None
     # 匹配捕获保留原值，后续来源判定不会回写求值器的绑定快照。
     captures: Mapping[str, TokenValue] | None = None
     group: tuple[Path, ...] = ()
-    render: CompiledTemplateBranch | None = None
+    render: TemplateCompiled | None = None
     # 来源策略接受的值在字段准备时优先使用。
     resolved: Mapping[str, TokenValue] | None = None
     # 只有正文全部字段就绪后才能进入组合阶段。
@@ -61,11 +61,7 @@ class FileState:
             raise ValueError("选择正文前必须完成匹配和分组")
 
         names = (
-            {
-                part.name
-                for part in self.render.template.parts
-                if isinstance(part, CompiledToken)
-            }
+            {part.name for part in self.render.parts if isinstance(part, TokenCompiled)}
             if self.render is not None
             else set()
         )

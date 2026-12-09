@@ -2,7 +2,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
 
-from sr.core.compilation.extension import CompiledExtension
+from sr.core.compilation.extension import ExtensionCompiled
 from sr.core.contracts.extender import Extender
 from sr.core.contracts.system import check_system_bindings
 from sr.core.runtime.context import PipelineContext
@@ -88,7 +88,7 @@ class BindingStage(PipelineStage):
 
     def _select_producers(
         self, files: Mapping[Path, FileState], extenders: Mapping[str, Extender]
-    ) -> Mapping[Path, Mapping[str, tuple[CompiledExtension, ...]]]:
+    ) -> Mapping[Path, Mapping[str, tuple[ExtensionCompiled, ...]]]:
         """按每个文件的适用范围筛选生产者。"""
         producers = {}
         for path, file in files.items():

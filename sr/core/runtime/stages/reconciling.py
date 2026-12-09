@@ -3,7 +3,7 @@
 from dataclasses import replace
 from pathlib import Path
 
-from sr.core.compilation.token import CompiledToken
+from sr.core.compilation.token import TokenCompiled
 from sr.core.contracts.values import TokenValue
 from sr.core.resolution.decision import DecisionStatus, decide
 from sr.core.resolution.gap import Gap, make_gap
@@ -25,8 +25,8 @@ class ReconcilingStage(PipelineStage):
                 raise PipelineError("尚未完成匹配或正文选择，请先执行前置阶段")
             names = dict.fromkeys(
                 part.name
-                for part in file.render.template.parts
-                if isinstance(part, CompiledToken)
+                for part in file.render.parts
+                if isinstance(part, TokenCompiled)
             )
             resolved: dict[str, TokenValue] = {}
             gaps: list[Gap] = []

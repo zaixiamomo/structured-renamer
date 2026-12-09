@@ -1,4 +1,4 @@
-"""parse/render 条件表达式 DSL 的编译。"""
+"""parse/render 条件表达式 DSL 的声明与编译。"""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict
 
-from sr.core.contracts.compilable import Compilable
 from sr.core.contracts.system import SystemField
 from sr.core.runtime.system import read_system_field
 
@@ -21,8 +20,20 @@ Predicate = Callable[[Fields, "FileState | None"], bool]
 ValueReader = Callable[[Fields, "FileState | None"], str | tuple[str, ...]]
 
 
+class Condition(BaseModel):
+    """单行 Python 表达式子集构成的条件声明。"""
+
+    text: str
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    def __init__(self, text: str) -> None:
+        """接受单行条件表达式。"""
+        super().__init__(text=text)
+
+
 @dataclass(frozen=True)
-class CompiledCondition:
+class ConditionCompiled:
     """已编译的布尔条件。"""
 
     predicate: Predicate
@@ -39,31 +50,26 @@ class CompiledCondition:
         return self.predicate(fields, file)
 
 
-class Condition(BaseModel, Compilable[CompiledCondition]):
-    """单行 Python 表达式子集构成的条件声明。"""
+class ConditionCompiler:
+    """把条件表达式编译为谓词。"""
 
-    text: str
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    def __init__(self, text: str) -> None:
-        """接受单行条件表达式。"""
-        super().__init__(text=text)
-
-    def compile(self) -> CompiledCondition:
+    def compile(self, declaration: Condition) -> ConditionCompiled:
         """把条件文本编译为谓词。
 
+        Args:
+            declaration: 条件声明。
         Returns:
-            CompiledCondition；调用时才对字段求值。
+            ConditionCompiled；调用时才对字段求值。
         Raises:
             ValueError: 表达式为空、多行或包含不支持的语法。
             SyntaxError: Python 语法错误。
         """
-        if not self.text.strip() or len(self.text.splitlines()) != 1:
+        text = declaration.text
+        if not text.strip() or len(text.splitlines()) != 1:
             raise ValueError("条件必须是非空单行表达式")
 
-        tree = ast.parse(self.text.strip(), mode="eval")
-        return CompiledCondition(
+        tree = ast.parse(text.strip(), mode="eval")
+        return ConditionCompiled(
             predicate=self._compile_condition(tree.body),
         )
 
