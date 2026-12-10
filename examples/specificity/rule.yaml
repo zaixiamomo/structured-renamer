@@ -1,0 +1,6 @@
+name: specificity
+parse:
+  - template: "{a} - {b=digits}"
+  - template: "{a} - {b}"
+render:
+  - template: "{b}"

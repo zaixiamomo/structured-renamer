@@ -1,41 +1,62 @@
 """应用层依赖的端口契约。"""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Protocol
 
+from sr.application.answer import Answer
+from sr.application.batch import Batch
 from sr.application.change import FileStamp
 from sr.application.ledger import Ledger
-from sr.core.compilation.rule import Rule
-from sr.core.contracts.extender import Extender
+from sr.model.evaluation import Evaluation
+from sr.model.fact import Fact
+
+
+class RuleEngine(Protocol):
+    """把规则文本和文件批次转换为逐文件观测。"""
+
+    @property
+    def name(self) -> str:
+        """返回写入状态的任务内核标记。"""
+        ...
+
+    def evaluate(
+        self,
+        rule_text: str,
+        paths: tuple[Path, ...],
+        *,
+        facts: tuple[Fact, ...] = (),
+    ) -> Mapping[Path, Evaluation]:
+        """执行一次规则求值，只报告观测，不决定任务状态。"""
+        ...
 
 
 class RuleCodec(Protocol):
-    """Rule 文本编解码契约。"""
+    """规则文本与具体内核声明对象之间的编解码契约。"""
 
-    def decode(self, text: str) -> Rule:
-        """解析规则文本；底层解析异常原样传播。
+    def decode(self, text: str) -> object:
+        """解析规则文本；返回值由具体编解码器决定。
 
         Args:
             text: 完整的规则文档文本。
         Returns:
-            校验后的 Rule，尚未编译。
+            具体内核的规则声明对象，尚未编译。
         Raises:
             TypeError: text 不是字符串。
             ValueError: 规则语法或结构非法。
         """
         ...
 
-    def encode(self, value: Rule) -> str:
-        """序列化规则。
+    def encode(self, value: object) -> str:
+        """序列化具体内核的规则声明。
 
         Args:
-            value: 待编码的规则。
+            value: 待编码的规则对象。
         Returns:
             可再次 decode 的文本，不保证保留原格式。
         Raises:
-            TypeError: value 不是 Rule。
+            TypeError: value 不是该编解码器支持的规则类型。
         """
         ...
 
@@ -196,23 +217,31 @@ class StateStore(Protocol):
         ...
 
 
-class ExtenderProvider(Protocol):
-    """应用编译与运行规则所需的拓展能力入口。"""
+class PlannerPort(Protocol):
+    """扫描目录并把规则文本转换为任务的用例端口。"""
 
     @property
-    def extenders(self) -> Mapping[str, type[Extender]]:
-        """返回完整能力名到拓展类的只读映射。"""
+    def engine_name(self) -> str:
+        """返回当前规划器使用的规则内核标记。"""
         ...
 
-    def create_batch(self, required: Iterable[str]) -> Mapping[str, Extender]:
-        """为一次运行创建所需能力实例。
+    def plan(
+        self,
+        directory: Path,
+        rule_text: str,
+        *,
+        rule_path: Path | None,
+        excluded: tuple[Path, ...] = (),
+    ) -> Batch:
+        """生成 planned 任务；规则文本由具体引擎解释。"""
+        ...
 
-        Args:
-            required: 本批需要的完整能力名，允许重复。
-        Returns:
-            完整能力名到批次实例的只读映射。
-        Raises:
-            TypeError: 能力创建结果不是 Extender。
-            ValueError: 能力未知、资源缺失或实例声明不符。
-        """
+    def replan(
+        self,
+        batch: Batch,
+        rule_text: str,
+        *,
+        answers: tuple[Answer, ...],
+    ) -> Batch:
+        """用新的人工决策重算尚未执行的成员。"""
         ...

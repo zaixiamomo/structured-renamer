@@ -1,0 +1,5 @@
+name: conflict
+parse:
+  - template: "{a} - {index}"
+render:
+  - template: "{index}"

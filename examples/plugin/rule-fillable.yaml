@@ -1,0 +1,16 @@
+name: lookup-fillable
+parse:
+  - template: "{raw} - {title}"
+render:
+  - template: "{category}_{title}"
+fields:
+  category: {}
+plugins:
+  lookup:
+    inputs:
+      value: raw
+    outputs:
+      value: category
+    options:
+      TV:
+        - tv

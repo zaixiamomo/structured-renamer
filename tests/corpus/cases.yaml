@@ -1,0 +1,94 @@
+- name: readme-example
+  rule: |
+    name: example
+    parse:
+      - template: "{category} - {index} - {title}"
+    render:
+      - template: '{index:zpad(3)}_{category}_{title:replace(" ", "_")}'
+  stem: "Alpha - 1 - Sample A"
+  suffix: ".txt"
+  outcome: renamed
+  result: "001_Alpha_Sample_A"
+  source: "README.md#示例"
+
+- name: escaped-literal
+  rule: |
+    name: escaped
+    parse:
+      - template: 'Show \{v2\} - {index=digits}'
+    render:
+      - template: "{index}"
+  stem: "Show {v2} - 01"
+  suffix: ".txt"
+  outcome: renamed
+  result: "01"
+  source: "docs/rule-reference.md#转义"
+
+- name: ignore-token
+  rule: |
+    name: ignore
+    parse:
+      - template: "[{_}] {title}"
+    render:
+      - template: "{title}"
+  stem: "[A] Title"
+  suffix: ".txt"
+  outcome: renamed
+  result: "Title"
+  source: "docs/rule-reference.md#忽略片段"
+
+- name: render-condition
+  rule: |
+    name: condition
+    parse:
+      - template: "{title} [{tag}]"
+    render:
+      - template: "{title}.marked"
+        condition: 'tag == "A"'
+      - template: "{title}"
+  stem: "Show [A]"
+  suffix: ".txt"
+  outcome: renamed
+  result: "Show.marked"
+  source: "docs/rule-reference.md#输出分支选择"
+
+- name: ambiguous-branches
+  rule: |
+    name: ambiguous
+    parse:
+      - template: "{a} - {b}"
+      - template: "{a} - {b}"
+    render:
+      - template: "{a}"
+  stem: "A - B"
+  suffix: ".txt"
+  outcome: blocked
+  gaps:
+    - ["rule", "ambiguous"]
+  source: "docs/rule-reference.md#解析分支选择"
+
+- name: missing-render-field
+  rule: |
+    name: missing
+    parse:
+      - template: "{title}"
+    render:
+      - template: "{title}-{year}"
+  stem: "A"
+  suffix: ".txt"
+  outcome: blocked
+  gaps:
+    - ["year", "missing"]
+  source: "docs/core-architecture.md#选择输出分支"
+
+- name: unmatched
+  rule: |
+    name: unmatched
+    parse:
+      - template: "{a}.{b}"
+    render:
+      - template: "{a}"
+  stem: "A - B"
+  suffix: ".txt"
+  outcome: unmatched
+  source: "docs/core-architecture.md#错误边界"

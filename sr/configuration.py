@@ -2,9 +2,12 @@ import os
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 from sr import __version__
-from sr.core.compilation.template import Delimiters
+from sr.model.delimiters import Delimiters
+
+EngineName = Literal["kernel", "legacy"]
 
 
 def default_state_directory() -> Path:
@@ -30,6 +33,7 @@ class Configuration:
 
     state_dir: Path = field(default_factory=default_state_directory)
     max_workers: int = 8
+    engine: EngineName = "kernel"
 
     # template
     template_open: str = "{"
@@ -48,8 +52,10 @@ class Configuration:
     ffprobe_timeout: float = 10.0
 
     def __post_init__(self) -> None:
-        """启动时校验全局模板定界符。"""
+        """启动时校验全局模板定界符与内核选择。"""
         Delimiters(self.template_open, self.template_close)
+        if self.engine not in ("kernel", "legacy"):
+            raise ValueError(f"未知规则内核：{self.engine}")
 
     @property
     def template_delimiters(self) -> Delimiters:

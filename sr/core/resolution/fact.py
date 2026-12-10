@@ -2,20 +2,9 @@
 
 from dataclasses import dataclass
 
+from sr.model.fact import Fact
 
-@dataclass(frozen=True, slots=True)
-class Fact:
-    """一条不可变、带出处的来源断言。"""
-
-    subject: str
-    field: str
-    value: str
-    source: str
-
-    def __post_init__(self) -> None:
-        """校验事实字段非空。"""
-        if not self.subject or not self.field or not self.source:
-            raise ValueError("事实的 subject、field 与 source 不能为空")
+__all__ = ["Fact", "Observation", "Outcome"]
 
 
 @dataclass(frozen=True, slots=True)

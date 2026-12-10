@@ -1,0 +1,5 @@
+name: blocked
+parse:
+  - template: "{title}"
+render:
+  - template: "{title}-{year}"

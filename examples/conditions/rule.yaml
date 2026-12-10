@@ -1,0 +1,9 @@
+name: conditions
+parse:
+  - template: "{title} [{tag}]"
+render:
+  - template: "{title}.A"
+    condition: 'tag == "A"'
+  - template: "{title}.MKV"
+    condition: 'file.suffix == ".mkv"'
+  - template: "{title}.other"

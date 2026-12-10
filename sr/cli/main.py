@@ -182,6 +182,10 @@ def _run_edit(
         ("planned", "partial"),
     )
     batch = service.find_batch(task_id)
+    if batch.rule_engine != service.engine_name:
+        from sr.bootstrap import service_for
+
+        service = service_for(batch.rule_engine)
     answers = _collect_answers(
         batch=batch,
         print_sheet=args.print_sheet,
@@ -325,9 +329,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         # 帮助与版本不加载插件、适配器和运行服务。
         from sr.bootstrap import assemble_application
         from sr.cli.report import format_failure, format_notice, format_unfinished
+        from sr.configuration import Configuration
 
         color = _use_color(sys.stdout) and not args.no_color
-        service = assemble_application()
+        engine = "legacy" if getattr(args, "legacy", False) else "kernel"
+        service = assemble_application(Configuration(engine=engine))
         if args.command == "plan":
             return _run_plan(service=service, args=args, color=color)
         if args.command == "edit":

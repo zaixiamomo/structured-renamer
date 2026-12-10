@@ -7,8 +7,8 @@ from sr.application.answer import Answer
 from sr.application.batch import Batch, Direction, TaskStatus, derive_status
 from sr.application.change import Change, FileStamp
 from sr.application.errors import StoredError
+from sr.application.gap import Gap
 from sr.application.ledger import Ledger
-from sr.core.resolution.gap import Gap
 
 
 class StateCodec:
@@ -25,9 +25,9 @@ class StateCodec:
             TypeError: 字段类型不符合状态约束。
             ValueError: 字段取值或账本关系不合法。
         """
-        document = {"version": 2, "ledger": self._encode_ledger(ledger)}
+        document = {"version": 3, "ledger": self._encode_ledger(ledger)}
         text = json.dumps(document, ensure_ascii=False, indent=2)
-        self._decode_ledger(document["ledger"], version=2)
+        self._decode_ledger(document["ledger"], version=3)
         return text
 
     def decode(self, text: str) -> Ledger:
@@ -45,7 +45,7 @@ class StateCodec:
         if not isinstance(document, dict):
             raise TypeError("状态文件缺少对象")
         version = document.get("version", 1)
-        if version not in (1, 2):
+        if version not in (1, 2, 3):
             raise ValueError(f"不支持的状态版本：{version!r}")
         return self._decode_ledger(document.get("ledger"), version=version)
 
@@ -74,6 +74,7 @@ class StateCodec:
             "updated": batch.updated.isoformat(),
             "rule_path": None if batch.rule_path is None else str(batch.rule_path),
             "rule_text": batch.rule_text,
+            "rule_engine": batch.rule_engine,
             "answers": [self._encode_answer(answer) for answer in batch.answers],
             "changes": [self._encode_change(change) for change in batch.changes],
         }
@@ -181,6 +182,9 @@ class StateCodec:
             ),
             rule_path=self._optional_path(document.get("rule_path"), "rule_path"),
             rule_text=self._text(document.get("rule_text", ""), "rule_text"),
+            rule_engine=self._decode_engine(
+                document.get("rule_engine"), version=version
+            ),
         )
 
     def _decode_change(
@@ -344,6 +348,17 @@ class StateCodec:
         if value not in ("forward", "backward"):
             raise ValueError("direction 必须是 forward 或 backward")
         return value
+
+    def _decode_engine(self, value: object, *, version: int) -> str:
+        """校验规则内核标记；旧版状态默认属于旧内核。"""
+        if version < 3:
+            return "legacy"
+        if value is None:
+            raise TypeError("rule_engine 必须是非空字符串")
+        engine = self._string(value, "rule_engine")
+        if engine not in ("legacy", "kernel"):
+            raise ValueError(f"未知规则内核：{engine}")
+        return engine
 
     def _datetime(self, value: object) -> datetime:
         """解析带时区的 ISO 时间。"""

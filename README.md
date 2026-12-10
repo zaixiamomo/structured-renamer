@@ -85,6 +85,16 @@ sr apply  执行当前可执行的文件
 
 省略任务 ID 时，`edit`、`apply`、`undo`、`show`、`discard` 使用当前目录最新的匹配任务。`--dir` 默认当前目录。
 
+## 可运行样例
+
+仓库自带一组测试样例，覆盖基础改名、阻断与人工决策、解析分支具体度、渲染条件、插件命中与未命中、未匹配、名称未变化和目标冲突。
+
+`powershell
+powershell -ExecutionPolicy Bypass -File examples/run.ps1
+`
+
+脚本会先把样例复制到临时目录再执行，不会修改仓库中的原始文件；状态目录也放在临时目录。
+
 ## 安装
 
 需要 Python 3.10+、Git 和 uv。
@@ -113,7 +123,7 @@ uv tool uninstall structured-renamer
 ## 命令
 
 ```powershell
-sr plan [--dir DIRECTORY] --rule RULE_FILE [--json] [--no-color]
+sr plan [--dir DIRECTORY] --rule RULE_FILE [--legacy] [--json] [--no-color]
 sr edit [ID] [--print | --stdin] [--json] [--no-color]
 sr apply [ID] [--json] [--no-color]
 sr undo [ID] [--no-color]
@@ -123,7 +133,7 @@ sr show [ID] [--json] [--check] [--no-color]
 sr discard [ID] [--no-color]
 ```
 
-- `plan`：扫描目录并保存一个待执行任务，输出任务 ID 和改名树
+- `plan`：扫描目录并保存一个待执行任务，输出任务 ID 和改名树；默认使用新内核，`--legacy` 回退旧内核
 - `edit`：打开决策表；`--print` 只打印，`--stdin` 从标准输入读取
 - `apply`：执行任务中所有当前可执行的文件，失败和待决策文件保留
 - `undo`：撤销任务中已执行的文件；中断任务会先恢复到旧名
@@ -241,7 +251,7 @@ uv tool install "D:\path\to\structured-renamer" --with "D:\path\to\plugin"
 
 安装后即可在规则的 `extensions` 中使用插件声明的能力名称。
 
-编写自己的插件可参考 `sr/plugins` 的注册实现，以及下面的参考插件仓库。
+编写自己的插件可参考 `sr/plugin（插件契约）与 sr/adapters/legacy/plugins（旧内核发现）` 的注册实现，以及下面的参考插件仓库。
 
 > 参考插件仓库：[sr-plugin-anime](https://github.com/zaixiamomo/sr-plugin-anime)，提供番剧领域相关能力。
 

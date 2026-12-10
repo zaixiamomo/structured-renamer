@@ -1,28 +1,16 @@
-from collections.abc import Iterator
-from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
 from sr.application.answer import Answer
-from sr.application.batch import Batch, TaskStatus, derive_status
-from sr.application.errors import ApplicationError, UnfinishedBatchError
+from sr.application.batch import Batch, derive_status
+from sr.application.errors import ApplicationError
 from sr.application.ledger import HistoryEntry, Ledger
-from sr.application.planner import Planner
 from sr.application.preflight import RenamePreflight
-from sr.application.protocols import ExtenderProvider, FileSystem, RuleCodec, StateStore
+from sr.application.protocols import FileSystem, PlannerPort, RuleCodec, StateStore
+from sr.application.session import open_session
 from sr.application.transaction import Transaction
-from sr.core.compilation.rule import Rule
-from sr.core.compilation.template import Delimiters
-
-_STATUS_LABELS = {
-    "planned": "待执行",
-    "partial": "部分完成",
-    "applied": "已执行",
-    "undone": "已撤销",
-    "running": "未完成",
-}
 
 
 class RenameService:
@@ -34,79 +22,70 @@ class RenameService:
         codec: RuleCodec,
         store: StateStore,
         *,
-        extenders: ExtenderProvider,
-        delimiters: Delimiters,
-        max_workers: int = 8,
+        planner: PlannerPort,
     ) -> None:
-        """保存用例依赖并校验线程数。
+        """保存用例依赖。
 
         Args:
             filesystem: 文件系统端口。
-            codec: 规则编解码端口。
+            codec: 规则编解码端口，仅用于序列化规则对象。
             store: 全局状态存储端口。
-            extenders: 编译与任务运行所需的拓展能力端口。
-            delimiters: 当前批次使用的全局模板定界符。
-            max_workers: 分组求值线程数，必须是正整数。
-        Raises:
-            ValueError: max_workers 不是正整数。
+            planner: 扫描目录并生成任务的规划端口。
         """
         self._filesystem = filesystem
         self._codec = codec
         self._store = store
         self._transaction = Transaction(filesystem, store)
         self._preflight = RenamePreflight(filesystem)
-        self._planner = Planner(
-            filesystem,
-            extenders=extenders,
-            max_workers=max_workers,
-            delimiters=delimiters,
-        )
+        self._planner = planner
+
+    @property
+    def engine_name(self) -> str:
+        """返回当前服务使用的规则内核标记。"""
+        return self._planner.engine_name
 
     def plan(
         self,
         directory: Path | str,
-        rule: Rule | Path | str,
+        rule: object,
     ) -> Batch:
         """扫描目录并保存一个待执行任务。
 
         Args:
             directory: 待处理目录。
-            rule: Rule 对象或 YAML/JSON 规则文件路径。
+            rule: 规则声明对象或 YAML/JSON 规则文件路径。
         Returns:
             已检查的 planned 任务。
         Raises:
             ApplicationError: 存在未完成任务或状态不满足计划条件。
             OSError: 读取规则、扫描目录或写入账本失败。
             ValueError: 规则解析或编译失败。
-            PipelineError: 核心管线前置条件不满足。
         """
         directory = self._filesystem.resolve(
             self._filesystem.normalize(Path(directory))
         )
         self._store.validate_target(directory)
-        with self._locked_ledger() as ledger:
-            self._ensure_no_running(ledger)
-            excluded = self._excluded_temporaries(directory, ledger)
-        if isinstance(rule, Rule):
-            rule_path, rule_text, decoded = None, self._codec.encode(rule), rule
-        else:
+        with open_session(self._store) as session:
+            session.ensure_idle()
+            excluded = self._excluded_temporaries(directory, session.ledger)
+        if isinstance(rule, (str, Path)):
             rule_path = self._filesystem.normalize(Path(rule))
             rule_text = self._filesystem.read(rule_path)
-            decoded = self._codec.decode(rule_text)
+        else:
+            rule_path, rule_text = None, self._codec.encode(rule)
         if rule_path is not None:
             excluded.add(rule_path)
 
         batch = self._planner.plan(
             directory,
-            decoded,
+            rule_text,
             rule_path=rule_path,
-            rule_text=rule_text,
             excluded=tuple(excluded),
         )
         batch = self._preflight.check(batch, check_names=True)
-        with self._locked_ledger() as ledger:
-            self._ensure_no_running(ledger)
-            self._store.save(ledger.with_batch(batch))
+        with open_session(self._store) as session:
+            session.ensure_idle()
+            session.save(session.ledger.with_batch(batch))
         return batch
 
     def edit(self, batch_id: str, answers: tuple[Answer, ...]) -> Batch:
@@ -122,10 +101,15 @@ class RenameService:
             OSError: 读取文件状态或写入账本失败。
             ValueError: 规则解析或编译失败。
         """
-        with self._locked_ledger() as ledger:
-            batch = self._require_batch(ledger, batch_id)
-            self._require_status(batch, ("planned", "partial"), "编辑")
-            self._ensure_no_running(ledger)
+        with open_session(self._store) as session:
+            batch = session.batch(batch_id)
+            session.require_status(batch, ("planned", "partial"), "编辑")
+            if batch.rule_engine != self._planner.engine_name:
+                raise ApplicationError(
+                    f"任务 {batch.short_id} 由{batch.rule_engine}内核创建，"
+                    "当前服务暂不支持 edit"
+                )
+            session.ensure_idle()
             if not batch.rule_text:
                 raise ApplicationError(
                     f"任务 {batch.short_id} 缺少规则快照，无法重新计划"
@@ -138,14 +122,13 @@ class RenameService:
             kept = tuple(
                 answer for answer in batch.answers if answer.subject in applied_subjects
             )
-            decoded = self._codec.decode(batch.rule_text)
             replanned = self._planner.replan(
                 batch,
-                decoded,
+                batch.rule_text,
                 answers=(*kept, *answers),
             )
             replanned = self._preflight.check(replanned, check_names=True)
-            self._store.save(ledger.with_batch(replanned))
+            session.save(session.ledger.with_batch(replanned))
             return replanned
 
     def apply(self, batch_id: str) -> Batch:
@@ -160,12 +143,10 @@ class RenameService:
             UnfinishedBatchError: 存在未完成任务。
             OSError: 访问文件系统或写入账本失败。
         """
-        with self._locked_ledger() as ledger:
-            running = ledger.running()
-            if running is not None:
-                raise UnfinishedBatchError(running)
-            batch = self._require_batch(ledger, batch_id)
-            self._require_status(batch, ("planned", "partial"), "执行")
+        with open_session(self._store) as session:
+            session.ensure_idle()
+            batch = session.batch(batch_id)
+            session.require_status(batch, ("planned", "partial"), "执行")
             batch = self._preflight.check(batch, check_names=True)
             if not batch.movable:
                 batch = replace(
@@ -173,7 +154,7 @@ class RenameService:
                     status=derive_status(batch.changes),
                     updated=self._now(),
                 )
-                self._store.save(ledger.remove_redo(batch.id).with_batch(batch))
+                session.save(session.ledger.remove_redo(batch.id).with_batch(batch))
                 return batch
             prepared = self._prepare(batch)
             prepared = replace(
@@ -182,8 +163,8 @@ class RenameService:
                 status="running",
                 updated=self._now(),
             )
-            result = self._transaction.execute(prepared, ledger)
-            self._store.save(ledger.remove_redo(result.id).with_batch(result))
+            result = self._transaction.execute(prepared, session.ledger)
+            session.save(session.ledger.remove_redo(result.id).with_batch(result))
             return result
 
     def undo(self, batch_id: str) -> Batch:
@@ -197,17 +178,17 @@ class RenameService:
             ApplicationError: 任务没有可撤销成员或状态不允许撤销。
             OSError: 访问文件系统或写入账本失败。
         """
-        with self._locked_ledger() as ledger:
-            batch = self._require_batch(ledger, batch_id)
-            self._require_status(batch, ("applied", "partial", "running"), "撤销")
+        with open_session(self._store) as session:
+            batch = session.batch(batch_id)
+            session.require_status(batch, ("applied", "partial", "running"), "撤销")
             if batch.status == "running":
                 result = self._transaction.recover(
                     batch,
-                    ledger,
+                    session.ledger,
                     direction="backward",
                 )
             else:
-                self._ensure_no_running(ledger)
+                session.ensure_idle()
                 if not any(change.applied for change in batch.changes):
                     raise ApplicationError(f"任务 {batch.short_id} 没有已执行项")
                 prepared = replace(
@@ -217,16 +198,16 @@ class RenameService:
                     updated=self._now(),
                 )
                 prepared = self._preflight.check(prepared, check_names=False)
-                self._store.save(ledger.with_batch(prepared))
+                session.save(session.ledger.with_batch(prepared))
                 result = self._transaction.recover(
                     prepared,
-                    ledger,
+                    session.ledger,
                     direction="backward",
                 )
-            ledger = ledger.remove_redo(result.id).with_batch(result)
+            ledger = session.ledger.remove_redo(result.id).with_batch(result)
             if result.status == "undone":
                 ledger = ledger.push_redo(result.id)
-            self._store.save(ledger)
+            session.save(ledger)
             return result
 
     def redo(self, batch_id: str) -> Batch:
@@ -241,19 +222,18 @@ class RenameService:
             UnfinishedBatchError: 存在其他未完成任务。
             OSError: 访问文件系统或写入账本失败。
         """
-        with self._locked_ledger() as ledger:
-            batch = self._require_batch(ledger, batch_id)
-            self._require_status(batch, ("undone", "running"), "重做")
+        with open_session(self._store) as session:
+            batch = session.batch(batch_id)
+            session.require_status(batch, ("undone", "running"), "重做")
             if batch.status == "running":
                 result = self._transaction.recover(
                     batch,
-                    ledger,
+                    session.ledger,
                     direction="forward",
                 )
-                ledger = ledger.remove_redo(result.id).with_batch(result)
-                self._store.save(ledger)
+                session.save(session.ledger.remove_redo(result.id).with_batch(result))
                 return result
-            self._ensure_no_running(ledger)
+            session.ensure_idle()
             prepared = replace(
                 batch,
                 direction="forward",
@@ -267,11 +247,11 @@ class RenameService:
                     status=derive_status(prepared.changes),
                     updated=self._now(),
                 )
-                self._store.save(ledger.remove_redo(result.id).with_batch(result))
+                session.save(session.ledger.remove_redo(result.id).with_batch(result))
                 return result
             prepared = self._prepare(prepared)
-            result = self._transaction.execute(prepared, ledger)
-            self._store.save(ledger.remove_redo(result.id).with_batch(result))
+            result = self._transaction.execute(prepared, session.ledger)
+            session.save(session.ledger.remove_redo(result.id).with_batch(result))
             return result
 
     def discard(self, batch_id: str) -> Batch:
@@ -285,14 +265,14 @@ class RenameService:
             ApplicationError: 任务已执行或状态不允许丢弃。
             OSError: 写入账本失败。
         """
-        with self._locked_ledger() as ledger:
-            batch = self._require_batch(ledger, batch_id)
-            self._require_status(batch, ("planned", "undone"), "丢弃")
+        with open_session(self._store) as session:
+            batch = session.batch(batch_id)
+            session.require_status(batch, ("planned", "undone"), "丢弃")
             if any(change.applied for change in batch.changes):
                 raise ApplicationError(
                     f"任务 {batch.short_id} 已执行，请先运行 sr undo"
                 )
-            self._store.save(ledger.without_batch(batch.id))
+            session.save(session.ledger.without_batch(batch.id))
             return batch
 
     def find_batch(self, batch_id: str) -> Batch:
@@ -305,8 +285,8 @@ class RenameService:
         Raises:
             ApplicationError: 任务不存在、账本损坏或状态文件无法读取。
         """
-        with self._locked_ledger() as ledger:
-            return self._require_batch(ledger, batch_id)
+        with open_session(self._store) as session:
+            return session.batch(batch_id)
 
     def history(self, directory: Path | str | None = None) -> tuple[HistoryEntry, ...]:
         """从新到旧返回全部任务及其可重做状态。
@@ -320,50 +300,16 @@ class RenameService:
             OSError: 状态文件无法读取。
         """
         directory_path = self._filter_directory(directory)
-        with self._locked_ledger() as ledger:
-            redoable = set(ledger.redo_stack)
+        with open_session(self._store) as session:
+            redoable = set(session.ledger.redo_stack)
             entries = (
                 HistoryEntry(batch, batch.id in redoable)
-                for batch in ledger.batches
+                for batch in session.ledger.batches
                 if directory_path is None or batch.dir == directory_path
             )
             return tuple(
                 sorted(entries, key=lambda entry: entry.batch.updated, reverse=True)
             )
-
-    @contextmanager
-    def _locked_ledger(self) -> Iterator[Ledger]:
-        """持有全局锁并读取当前账本。"""
-        with self._store.lock():
-            yield self._store.load()
-
-    def _ensure_no_running(self, ledger: Ledger) -> None:
-        """拒绝在存在未完成任务时开始新操作。"""
-        running = ledger.running()
-        if running is not None:
-            raise UnfinishedBatchError(running)
-
-    def _require_status(
-        self,
-        batch: Batch,
-        statuses: tuple[TaskStatus, ...],
-        action: str,
-    ) -> None:
-        """校验任务状态并给出可行动的错误。"""
-        if batch.status in statuses:
-            return
-        current = _STATUS_LABELS.get(batch.status, batch.status)
-        expected = "、".join(_STATUS_LABELS.get(status, status) for status in statuses)
-        raise ApplicationError(
-            f"任务 {batch.short_id} 当前为{current}，不能{action}；需要{expected}状态"
-        )
-
-    def _require_batch(self, ledger: Ledger, batch_id: str) -> Batch:
-        """按标识查找任务，不存在时转换为应用错误。"""
-        try:
-            return ledger.find(batch_id)
-        except ValueError as exc:
-            raise ApplicationError(str(exc)) from exc
 
     def _prepare(self, batch: Batch) -> Batch:
         """为可执行成员生成并登记同目录临时路径。"""

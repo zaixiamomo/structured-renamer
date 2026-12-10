@@ -1,0 +1,5 @@
+name: unchanged
+parse:
+  - template: "{title}"
+render:
+  - template: "{title}"

@@ -21,6 +21,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--dir", type=Path, default=Path("."), help="待处理目录，默认当前目录"
     )
     plan.add_argument("--rule", type=Path, required=True, help="YAML 或 JSON 规则文件")
+    engine = plan.add_mutually_exclusive_group()
+    engine.add_argument("--kernel", action="store_true", help="使用新内核（默认）")
+    engine.add_argument("--legacy", action="store_true", help="回退到旧内核")
     plan.add_argument("--json", action="store_true", help="输出 JSON")
     plan.add_argument("--no-color", action="store_true", help="禁用彩色输出")
 

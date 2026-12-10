@@ -2,8 +2,6 @@
 
 from typing import TYPE_CHECKING
 
-from sr.core.runtime.errors import FileError
-
 if TYPE_CHECKING:
     from sr.application.batch import Batch
 
@@ -35,6 +33,28 @@ class RollbackError(ApplicationError):
         super().__init__(f"操作失败：{cause}；未能完整恢复：" + "；".join(failures))
 
 
+class EngineError(Exception):
+    """单个文件在引擎出口的错误，可携带阶段和原因类型。"""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        stage: str | None = None,
+        cause: BaseException | None = None,
+    ) -> None:
+        """保存错误消息、可选阶段和原始原因。"""
+        self.stage = stage
+        self.cause = cause
+        super().__init__(message)
+        if cause is not None:
+            self.__cause__ = cause
+
+
+class UnmatchedError(EngineError):
+    """文件未匹配任何规则。"""
+
+
 class StoredError(Exception):
     """从状态文件恢复的错误。"""
 
@@ -57,11 +77,11 @@ class StoredError(Exception):
         """把任意执行错误归一为可序列化的状态错误。"""
         if isinstance(error, cls):
             return error
-        if isinstance(error, FileError):
-            return cls(
-                type(error).__name__,
-                str(error),
-                stage=error.stage,
-                cause_type=type(error.cause).__name__,
-            )
-        return cls(type(error).__name__, str(error))
+        stage = getattr(error, "stage", None)
+        cause = getattr(error, "cause", None)
+        return cls(
+            type(error).__name__,
+            str(error),
+            stage=stage,
+            cause_type=type(cause).__name__ if cause is not None else None,
+        )

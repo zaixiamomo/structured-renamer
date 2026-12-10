@@ -1,0 +1,5 @@
+name: unmatched
+parse:
+  - template: "{a}.{b}"
+render:
+  - template: "{a}"

@@ -5,9 +5,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from sr.application.errors import StoredError
-from sr.core.resolution.gap import Gap
-from sr.core.runtime.errors import UnmatchedError
+from sr.application.errors import StoredError, UnmatchedError
+from sr.application.gap import Gap
 
 if TYPE_CHECKING:
     from sr.application.batch import Direction

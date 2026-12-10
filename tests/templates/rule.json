@@ -1,0 +1,58 @@
+{
+  "name": "complete-format-demo",
+  "transform": {
+    "parse": "trim",
+    "render": "replace(' ', '_')"
+  },
+  "parse": [
+    {
+      "template": "{category} - {index=digits} - {title}",
+      "condition": "category in ['TV', 'Movie']"
+    },
+    {
+      "template": "[{group}] {index=digits} - {title}",
+      "transform": "lower"
+    }
+  ],
+  "render": [
+    {
+      "template": "{index:zpad(3)}_{category}_{title}",
+      "condition": "file.suffix == '.mkv'"
+    },
+    {
+      "template": "{index:zpad(3)}_{category}_{title}"
+    }
+  ],
+  "group": [
+    {
+      "token": "index=int",
+      "partition": "equal"
+    },
+    {
+      "token": "title:lower",
+      "partition": "edit_distance(1)"
+    }
+  ],
+  "fields": {
+    "title": {
+      "allowed": ["filename", "media", "human"],
+      "required": ["filename"],
+      "policy": "consensus"
+    }
+  },
+  "extensions": [
+    {
+      "name": "builtin:lookup",
+      "inputs": {
+        "value": "category:trim|lower"
+      },
+      "outputs": {
+        "value": "category"
+      },
+      "options": {
+        "TV": ["tv", "television"],
+        "Movie": ["movie", "film"]
+      }
+    }
+  ]
+}

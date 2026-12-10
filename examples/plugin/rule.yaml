@@ -1,0 +1,14 @@
+name: lookup
+parse:
+  - template: "{raw} - {title}"
+render:
+  - template: "{category}_{title}"
+plugins:
+  lookup:
+    inputs:
+      value: raw
+    outputs:
+      value: category
+    options:
+      TV:
+        - tv

@@ -9,7 +9,7 @@ from sr.application.batch import Batch, BatchCounts
 from sr.application.change import Change
 from sr.application.errors import StoredError
 from sr.application.ledger import HistoryEntry
-from sr.core.resolution.gap import Gap
+from sr.model.gap import Gap
 
 _STATUS_LABELS = {
     "planned": "待执行",

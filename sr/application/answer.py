@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from sr.core.resolution.fact import Fact
+from sr.application.fact import Fact
 
 
 @dataclass(frozen=True, slots=True)

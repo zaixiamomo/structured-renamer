@@ -7,7 +7,7 @@ from typing import Literal
 
 from sr.application.answer import Answer
 from sr.application.change import Change, validate_paths
-from sr.core.resolution.gap import Gap, aggregate_gaps
+from sr.application.gap import Gap, aggregate_gaps
 
 Direction = Literal["forward", "backward"]
 TaskStatus = Literal["planned", "partial", "applied", "undone", "running"]
@@ -39,6 +39,7 @@ class Batch:
     answers: tuple[Answer, ...] = ()
     rule_path: Path | None = None
     rule_text: str = ""
+    rule_engine: str = "legacy"
 
     def __post_init__(self) -> None:
         """校验标识、方向、状态、时间、路径和人工决策。"""
@@ -62,6 +63,8 @@ class Batch:
             raise ValueError("规则路径必须是绝对路径")
         if not isinstance(self.rule_text, str):
             raise TypeError("规则文本必须是字符串")
+        if self.rule_engine not in ("legacy", "kernel"):
+            raise ValueError(f"未知规则内核：{self.rule_engine}")
         keys = [(answer.subject, answer.field) for answer in self.answers]
         if len(keys) != len(set(keys)):
             raise ValueError("同一文件的同一字段只能有一条人工决策")
